@@ -38,7 +38,7 @@ WHERE gv.MAGV IN (
 	FROM LOP AS l
 	JOIN GIANGDAY AS gd
 	ON l.MALOP = gd.MALOP
-	WHERE l.MAGVCN = gv.MAGV
+	WHERE l.MAGVCN = gd.MAGV
 );
 
 -- Câu 24: Tìm họ tên lớp trưởng của lớp có sỉ số cao nhất.
@@ -76,11 +76,11 @@ WHERE hv.MAHV IN (
 	FROM KETQUATHI AS kq
 	WHERE kq.DIEM IN (9, 10)
 	GROUP BY MAHV
-	ORDER BY COUNT(kq.MAMH) DESC
+	ORDER BY COUNT(DISTINCT kq.MAMH) DESC
 );
 
 -- Câu 27: Trong từng lớp, tìm học viên (mã học viên, họ tên) có số môn đạt điểm 9, 10 nhiều nhất.
-SELECT hv.MALOP, hv.HO + ' ' + hv.TEN AS HOTEN
+SELECT hv.MALOP, hv.MAHV, hv.HO + ' ' + hv.TEN AS HOTEN
 FROM HOCVIEN AS hv
 WHERE hv.MAHV IN (
 	SELECT TOP 1 WITH TIES hv2.MAHV
@@ -90,7 +90,7 @@ WHERE hv.MAHV IN (
 	AND kq.DIEM IN (9, 10)
 	WHERE hv2.MALOP = hv.MALOP
 	GROUP BY hv2.MAHV
-	ORDER BY COUNT(kq.MAMH) DESC
+	ORDER BY COUNT(DISTINCT kq.MAMH) DESC
 );
 -- Giải thích: Dùng LEFT JOIN vì giả sử trong 1 lớp nếu không có ai có điểm 9 10 thì các học viên sẽ đồng hạn là có 0 số môn đạt 9 10 => Nếu dùng INNER JOIN thì sẽ bỏ qua lớp đó. Nếu ta dùng LEFT JOIN thì sẽ in ra lớp đó với những học viên đồng hạng 0 có số môn đạt 9 10
 
@@ -141,12 +141,13 @@ FROM HOCVIEN AS hv
 WHERE hv.MAHV IN (
 	SELECT kq.MAHV
 	FROM KETQUATHI AS kq
-	WHERE kq.LANTHI = 1 
-		AND kq.MAHV NOT IN (
-		SELECT kq2.MAHV
-		FROM KETQUATHI AS kq2
-		WHERE kq2.KQUA = 'Khong Dat'
-	)
+	WHERE kq.LANTHI = 1
+)
+AND hv.MAHV NOT IN (
+	SELECT kq.MAHV
+	FROM KETQUATHI AS kq
+	WHERE kq.LANTHI = 1
+	AND kq.KQUA = 'Khong Dat'
 );
 
 -- Câu 32: * Tìm học viên (mã học viên, họ tên) thi môn nào cũng đạt (chỉ xét lần thi sau cùng). 
@@ -169,5 +170,66 @@ AND hv.MAHV NOT IN (
 );
 
 -- Câu 33: * Tìm học viên (mã học viên, họ tên) đã thi tất cả các môn và đều đạt (chỉ xét lần thi thứ 1). 
+SELECT hv.MAHV, hv.HO + ' ' + hv.TEN AS HOTEN
+FROM HOCVIEN AS hv
+WHERE NOT EXISTS (
+	SELECT 1
+	FROM MONHOC AS mh
+	WHERE NOT EXISTS (
+		SELECT 1
+		FROM KETQUATHI AS kq
+		WHERE kq.MAHV = hv.MAHV
+		AND kq.MAMH = mh.MAMH
+		AND kq.LANTHI = 1
+		AND kq.KQUA = 'Dat'
+	)
+);
+-- Giải thích: Dùng phép chia (NOT EXISTS) để tìm học viên mà không tồn tại môn học nào trong bảng MONHOC mà học viên đó không thi đạt ở lần thi thứ 1. 
+
 -- Câu 34: * Tìm học viên (mã học viên, họ tên) đã thi tất cả các môn và đều đạt (chỉ xét lần thi sau cùng). 
+SELECT hv.MAHV, hv.HO + ' ' + hv.TEN AS HOTEN
+FROM HOCVIEN AS hv
+WHERE NOT EXISTS (
+	SELECT 1
+	FROM MONHOC AS mh
+	WHERE NOT EXISTS (
+		SELECT 1
+		FROM KETQUATHI AS kq
+		WHERE kq.MAHV = hv.MAHV
+		AND kq.MAMH = mh.MAMH
+		AND kq.LANTHI = (
+			SELECT MAX(kq2.LANTHI)
+			FROM KETQUATHI AS kq2
+			WHERE kq2.MAHV = kq.MAHV
+			AND kq2.MAMH = kq.MAMH
+		)
+		AND kq.KQUA = 'Dat'
+	)
+);
+-- Giải thích: Tương tự câu 33, nhưng đối với mỗi môn học ta chỉ xét lần thi sau cùng của học viên đó (kq.LANTHI = MAX(kq2.LANTHI)).
+
 -- Câu 35: ** Tìm học viên (mã học viên, họ tên) có điểm thi cao nhất trong từng môn (lấy điểm ở lần thi sau cùng).
+SELECT kq.MAMH, hv.MAHV, hv.HO + ' ' + hv.TEN AS HOTEN, kq.DIEM
+FROM HOCVIEN AS hv
+JOIN KETQUATHI AS kq
+ON hv.MAHV = kq.MAHV
+WHERE kq.LANTHI = (
+	SELECT MAX(kq1.LANTHI)
+	FROM KETQUATHI AS kq1
+	WHERE kq1.MAHV = kq.MAHV
+	AND kq1.MAMH = kq.MAMH
+)
+AND kq.DIEM = (
+	SELECT MAX(kq2.DIEM)
+	FROM KETQUATHI AS kq2
+	WHERE kq2.MAMH = kq.MAMH
+	AND kq2.LANTHI = (
+		SELECT MAX(kq3.LANTHI)
+		FROM KETQUATHI AS kq3
+		WHERE kq3.MAHV = kq2.MAHV
+		AND kq3.MAMH = kq2.MAMH
+	)
+);
+-- Giải thích: 
+-- 1. Điều kiện 1: Chỉ lấy điểm ở lần thi sau cùng của từng học viên cho từng môn (kq.LANTHI = MAX(kq1.LANTHI)).
+-- 2. Điều kiện 2: Điểm của học viên đó phải bằng điểm cao nhất trong môn tương ứng (chỉ tính giữa các lần thi sau cùng của các học viên).
